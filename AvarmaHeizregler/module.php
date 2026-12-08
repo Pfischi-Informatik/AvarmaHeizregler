@@ -895,11 +895,12 @@ class AvarmaHeizregler extends IPSModule
             return;
         }
         try {
+            // TargetID 0: die Instanz liegt meist nicht im Bereich der Visu, das lehnt Symcon ab
             // Kachel-Visualisierung; alles andere wird als WebFront-Konfigurator behandelt
             if (IPS_GetInstance($id)['ModuleInfo']['ModuleID'] === '{B5B875BB-9B76-45FD-4E67-2607E45B3AC4}') {
-                VISU_PostNotification($id, $title, $text, 'Warning', $this->InstanceID);
+                VISU_PostNotification($id, $title, $text, 'Warning', 0);
             } else {
-                WFC_PushNotification($id, substr($title, 0, 32), substr($text, 0, 256), 'alarm', $this->InstanceID);
+                WFC_PushNotification($id, substr($title, 0, 32), substr($text, 0, 256), 'alarm', 0);
             }
         } catch (Throwable $e) {
             $this->LogMessage('Push fehlgeschlagen: ' . $e->getMessage(), KL_WARNING);
