@@ -97,6 +97,11 @@ P104-P106, P114 auf Werkswerten), obwohl P70 Netzausfall-Speicher = 1 ist.
   WebFront (`WFC_PushNotification`). Gemeldet wird nur beim Wechsel.
 - **Sollstand zurueckschreiben**: schreibt nur die abweichenden Register
   (Parameter, Modus, Sollwerte, Ein/Aus zuletzt) und liest zurueck.
+  Dasselbe aus der Visu: Variable "Sollstand zurueckschreiben" einschalten,
+  sie geht danach von selbst wieder aus (Ergebnis im Log).
+- **Sollstand ansehen und bearbeiten** (Aktionen): Tabelle mit Soll, Ist
+  und Status je Register, abweichende Zeilen rot. Spalte "Soll" ist
+  editierbar und aendert nur den Sollstand, nicht die WP.
 - Was das Modul selbst schreibt (Variablen, Heizregler), wird in den
   Sollstand uebernommen. Aenderungen am Bedienteil mit "Sollstand speichern"
   bestaetigen, sonst gelten sie als Abweichung.
@@ -112,6 +117,7 @@ AVHR_WriteParameter($id, 45, 52);    // Parameter schreiben, hier P45 = 52
 AVHR_ResetLock($id);                 // Taktsperre aufheben
 AVHR_SaveReference($id);             // aktuellen WP-Stand als Sollstand merken
 AVHR_RestoreReference($id);          // Abweichungen zuruecksetzen, Ein/Aus zuletzt
+AVHR_SetReferenceValue($id, 0x202B, '60');  // Sollstand P45 = 60 (schreibt nicht an die WP)
 ```
 
 `AVHR_WriteParameter` schreibt nur freigegebene Parameter (Hauptschalter +

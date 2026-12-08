@@ -5,10 +5,30 @@
             "caption": "Verbindung",
             "expanded": true,
             "items": [
-                { "type": "ValidationTextBox", "name": "Host", "caption": "Modbus-TCP-Gateway (IP)" },
-                { "type": "NumberSpinner", "name": "Port", "caption": "Port" },
-                { "type": "NumberSpinner", "name": "SlaveID", "caption": "Slave-ID (P108)", "minimum": 1, "maximum": 247 },
-                { "type": "NumberSpinner", "name": "Timeout", "caption": "Timeout", "suffix": "s", "minimum": 1 }
+                {
+                    "type": "ValidationTextBox",
+                    "name": "Host",
+                    "caption": "Modbus-TCP-Gateway (IP)"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "Port",
+                    "caption": "Port"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "SlaveID",
+                    "caption": "Slave-ID (P108)",
+                    "minimum": 1,
+                    "maximum": 247
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "Timeout",
+                    "caption": "Timeout",
+                    "suffix": "s",
+                    "minimum": 1
+                }
             ]
         },
         {
@@ -16,14 +36,53 @@
             "caption": "Funktionen",
             "expanded": true,
             "items": [
-                { "type": "CheckBox", "name": "EnablePolling", "caption": "Abfrage aktiv (Betriebswerte zyklisch lesen)" },
-                { "type": "NumberSpinner", "name": "PollInterval", "caption": "Abfrageintervall", "suffix": "s", "minimum": 10 },
-                { "type": "NumberSpinner", "name": "ParamInterval", "caption": "Parameter-Leseintervall", "suffix": "s", "minimum": 60 },
-                { "type": "CheckBox", "name": "EnableParamWrite", "caption": "Parameter schreiben erlauben (Hauptschalter; einzeln in der Tabelle unter \"Schreiben\")" },
-                { "type": "CheckBox", "name": "SyncP01", "caption": "P01 beim Moduswechsel mitschreiben" },
-                { "type": "NumberSpinner", "name": "WriteDelay", "caption": "Schreibverzögerung nach letzter Änderung", "suffix": "s", "minimum": 0 },
-                { "type": "NumberSpinner", "name": "WriteRetries", "caption": "Schreibversuche", "minimum": 1 },
-                { "type": "CheckBox", "name": "EnableControl", "caption": "Heizregler (Sollwertführung P02, Taktsperre, Heizgrenze)" }
+                {
+                    "type": "CheckBox",
+                    "name": "EnablePolling",
+                    "caption": "Abfrage aktiv (Betriebswerte zyklisch lesen)"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "PollInterval",
+                    "caption": "Abfrageintervall",
+                    "suffix": "s",
+                    "minimum": 10
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "ParamInterval",
+                    "caption": "Parameter-Leseintervall",
+                    "suffix": "s",
+                    "minimum": 60
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "EnableParamWrite",
+                    "caption": "Parameter schreiben erlauben (Hauptschalter; einzeln in der Tabelle unter \"Schreiben\")"
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "SyncP01",
+                    "caption": "P01 beim Moduswechsel mitschreiben"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "WriteDelay",
+                    "caption": "Schreibverzögerung nach letzter Änderung",
+                    "suffix": "s",
+                    "minimum": 0
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "WriteRetries",
+                    "caption": "Schreibversuche",
+                    "minimum": 1
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "EnableControl",
+                    "caption": "Heizregler (Sollwertführung P02, Taktsperre, Heizgrenze)"
+                }
             ]
         },
         {
@@ -31,16 +90,30 @@
             "caption": "Sollstand (Reset nach Stromausfall erkennen)",
             "expanded": true,
             "items": [
-                { "type": "Label", "caption": "Vergleicht bei jedem Parameter-Lesen 0x1000-0x1005 und P01-P115 mit dem gespeicherten Sollstand. Abweichung: Variable \"Parameter weichen vom Sollstand ab\", Fehler im Log und optional Push. Was das Modul selbst schreibt, wird in den Sollstand übernommen; Änderungen am Bedienteil danach mit \"Sollstand speichern\" bestätigen." },
-                { "type": "CheckBox", "name": "EnableParamCheck", "caption": "Parameter mit Sollstand vergleichen" },
-                { "type": "SelectInstance", "name": "NotifyID", "caption": "Push über (Kachel-Visualisierung oder WebFront, leer = kein Push)" }
+                {
+                    "type": "Label",
+                    "caption": "Vergleicht bei jedem Parameter-Lesen 0x1000-0x1005 und P01-P115 mit dem gespeicherten Sollstand. Abweichung: Variable \"Parameter weichen vom Sollstand ab\", Fehler im Log und optional Push. Was das Modul selbst schreibt, wird in den Sollstand übernommen; Änderungen am Bedienteil danach mit \"Sollstand speichern\" bestätigen."
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "EnableParamCheck",
+                    "caption": "Parameter mit Sollstand vergleichen"
+                },
+                {
+                    "type": "SelectInstance",
+                    "name": "NotifyID",
+                    "caption": "Push über (Kachel-Visualisierung oder WebFront, leer = kein Push)"
+                }
             ]
         },
         {
             "type": "ExpansionPanel",
             "caption": "Datenpunkte (Auswahl der Variablen)",
             "items": [
-                { "type": "Label", "caption": "Aktiv = Variable anlegen. Abwählen löscht die Variable samt Archivdaten. Schreiben = Parameter darf aus Symcon geschrieben werden (nur bei Bereich ≠ \"nur lesen\"). \"Heizregler: immer aktiv\" (grün bei eingeschaltetem Heizregler) = wird unabhängig vom Haken angelegt. Änderungen erst mit \"Übernehmen\" wirksam." },
+                {
+                    "type": "Label",
+                    "caption": "Aktiv = Variable anlegen. Abwählen löscht die Variable samt Archivdaten. Schreiben = Parameter darf aus Symcon geschrieben werden (nur bei Bereich ≠ \"nur lesen\"). \"Heizregler: immer aktiv\" (grün bei eingeschaltetem Heizregler) = wird unabhängig vom Haken angelegt. Änderungen erst mit \"Übernehmen\" wirksam."
+                },
                 {
                     "type": "List",
                     "name": "Selection",
@@ -49,14 +122,53 @@
                     "add": false,
                     "delete": false,
                     "columns": [
-                        { "caption": "Aktiv", "name": "Active", "width": "70px", "edit": { "type": "CheckBox" } },
-                        { "caption": "Name", "name": "Name", "width": "auto" },
-                        { "caption": "Gruppe", "name": "Group", "width": "160px" },
-                        { "caption": "Adresse", "name": "Address", "width": "140px" },
-                        { "caption": "Bereich", "name": "Range", "width": "120px" },
-                        { "caption": "Schreiben", "name": "Write", "width": "90px", "edit": { "type": "CheckBox" } },
-                        { "caption": "Hinweis", "name": "Note", "width": "180px" },
-                        { "caption": "Ident", "name": "Ident", "width": "170px", "save": true }
+                        {
+                            "caption": "Aktiv",
+                            "name": "Active",
+                            "width": "70px",
+                            "edit": {
+                                "type": "CheckBox"
+                            }
+                        },
+                        {
+                            "caption": "Name",
+                            "name": "Name",
+                            "width": "auto"
+                        },
+                        {
+                            "caption": "Gruppe",
+                            "name": "Group",
+                            "width": "160px"
+                        },
+                        {
+                            "caption": "Adresse",
+                            "name": "Address",
+                            "width": "140px"
+                        },
+                        {
+                            "caption": "Bereich",
+                            "name": "Range",
+                            "width": "120px"
+                        },
+                        {
+                            "caption": "Schreiben",
+                            "name": "Write",
+                            "width": "90px",
+                            "edit": {
+                                "type": "CheckBox"
+                            }
+                        },
+                        {
+                            "caption": "Hinweis",
+                            "name": "Note",
+                            "width": "180px"
+                        },
+                        {
+                            "caption": "Ident",
+                            "name": "Ident",
+                            "width": "170px",
+                            "save": true
+                        }
                     ]
                 }
             ]
@@ -65,71 +177,239 @@
             "type": "ExpansionPanel",
             "caption": "Heizregler: Heizkurve (Rücklauf-Ziel)",
             "items": [
-                { "type": "NumberSpinner", "name": "TaCold", "caption": "Kalter Punkt: Aussentemperatur", "suffix": "°C", "digits": 1 },
-                { "type": "NumberSpinner", "name": "RlCold", "caption": "Kalter Punkt: Rücklauf-Ziel", "suffix": "°C", "digits": 1 },
-                { "type": "NumberSpinner", "name": "TaWarm", "caption": "Warmer Punkt: Aussentemperatur", "suffix": "°C", "digits": 1 },
-                { "type": "NumberSpinner", "name": "RlWarm", "caption": "Warmer Punkt: Rücklauf-Ziel", "suffix": "°C", "digits": 1 },
-                { "type": "NumberSpinner", "name": "Offset", "caption": "Parallelverschiebung", "suffix": "K", "digits": 1 },
-                { "type": "NumberSpinner", "name": "SpreadFallback", "caption": "Spreizung, solange noch nicht gemessen", "suffix": "K", "digits": 1 },
-                { "type": "NumberSpinner", "name": "FlowMin", "caption": "Vorlauf-Sollwert minimal", "suffix": "°C" },
-                { "type": "NumberSpinner", "name": "FlowMax", "caption": "Vorlauf-Sollwert maximal", "suffix": "°C" },
-                { "type": "NumberSpinner", "name": "HeatLimit", "caption": "Heizgrenze (1-h-Mittel Aussentemperatur)", "suffix": "°C", "digits": 1 }
+                {
+                    "type": "NumberSpinner",
+                    "name": "TaCold",
+                    "caption": "Kalter Punkt: Aussentemperatur",
+                    "suffix": "°C",
+                    "digits": 1
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "RlCold",
+                    "caption": "Kalter Punkt: Rücklauf-Ziel",
+                    "suffix": "°C",
+                    "digits": 1
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "TaWarm",
+                    "caption": "Warmer Punkt: Aussentemperatur",
+                    "suffix": "°C",
+                    "digits": 1
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "RlWarm",
+                    "caption": "Warmer Punkt: Rücklauf-Ziel",
+                    "suffix": "°C",
+                    "digits": 1
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "Offset",
+                    "caption": "Parallelverschiebung",
+                    "suffix": "K",
+                    "digits": 1
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "SpreadFallback",
+                    "caption": "Spreizung, solange noch nicht gemessen",
+                    "suffix": "K",
+                    "digits": 1
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "FlowMin",
+                    "caption": "Vorlauf-Sollwert minimal",
+                    "suffix": "°C"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "FlowMax",
+                    "caption": "Vorlauf-Sollwert maximal",
+                    "suffix": "°C"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "HeatLimit",
+                    "caption": "Heizgrenze (1-h-Mittel Aussentemperatur)",
+                    "suffix": "°C",
+                    "digits": 1
+                }
             ]
         },
         {
             "type": "ExpansionPanel",
             "caption": "Heizregler: Raumkorrektur",
             "items": [
-                { "type": "SelectVariable", "name": "RoomTempVar", "caption": "Raumtemperatur (leer = keine Korrektur)" },
-                { "type": "NumberSpinner", "name": "RoomTarget", "caption": "Raum-Zieltemperatur", "suffix": "°C", "digits": 1 },
-                { "type": "NumberSpinner", "name": "CorrStep", "caption": "Schrittweite", "suffix": "K", "digits": 1 },
-                { "type": "NumberSpinner", "name": "CorrIntervalMin", "caption": "Schritt alle", "suffix": "min" },
-                { "type": "NumberSpinner", "name": "CorrMax", "caption": "Korrektur maximal ±", "suffix": "K", "digits": 1 }
+                {
+                    "type": "SelectVariable",
+                    "name": "RoomTempVar",
+                    "caption": "Raumtemperatur (leer = keine Korrektur)"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "RoomTarget",
+                    "caption": "Raum-Zieltemperatur",
+                    "suffix": "°C",
+                    "digits": 1
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "CorrStep",
+                    "caption": "Schrittweite",
+                    "suffix": "K",
+                    "digits": 1
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "CorrIntervalMin",
+                    "caption": "Schritt alle",
+                    "suffix": "min"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "CorrMax",
+                    "caption": "Korrektur maximal ±",
+                    "suffix": "K",
+                    "digits": 1
+                }
             ]
         },
         {
             "type": "ExpansionPanel",
             "caption": "Heizregler: Sollwertführung und Taktsperre",
             "items": [
-                { "type": "NumberSpinner", "name": "RaiseIntervalMin", "caption": "Anheben bei laufendem Verdichter: höchstens 1 K alle", "suffix": "min" },
-                { "type": "NumberSpinner", "name": "LowerMaxWaitMin", "caption": "Absenkbremse: spätestens 1 K absenken nach", "suffix": "min" },
-                { "type": "NumberSpinner", "name": "CycleStarts", "caption": "Taktsperre auslösen bei Starts", "minimum": 2 },
-                { "type": "NumberSpinner", "name": "CycleWindowMin", "caption": "innerhalb von", "suffix": "min" },
-                { "type": "NumberSpinner", "name": "LockMin", "caption": "Sperrdauer", "suffix": "min" },
-                { "type": "NumberSpinner", "name": "BlockSetpoint", "caption": "Sollwert Heizen während Sperre / über Heizgrenze", "suffix": "°C", "minimum": 10, "maximum": 30 }
+                {
+                    "type": "NumberSpinner",
+                    "name": "RaiseIntervalMin",
+                    "caption": "Anheben bei laufendem Verdichter: höchstens 1 K alle",
+                    "suffix": "min"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "LowerMaxWaitMin",
+                    "caption": "Absenkbremse: spätestens 1 K absenken nach",
+                    "suffix": "min"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "CycleStarts",
+                    "caption": "Taktsperre auslösen bei Starts",
+                    "minimum": 2
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "CycleWindowMin",
+                    "caption": "innerhalb von",
+                    "suffix": "min"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "LockMin",
+                    "caption": "Sperrdauer",
+                    "suffix": "min"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "BlockSetpoint",
+                    "caption": "Sollwert Heizen während Sperre / über Heizgrenze",
+                    "suffix": "°C",
+                    "minimum": 10,
+                    "maximum": 30
+                }
             ]
         }
     ],
     "actions": [
-            {
-                    "type": "Button",
-                    "caption": "Jetzt abfragen",
-                    "onClick": "AVHR_Update($id);"
-            },
-            {
-                    "type": "Button",
-                    "caption": "Parameter jetzt lesen",
-                    "onClick": "AVHR_ReadParameters($id);"
-            },
-            {
-                    "type": "Button",
-                    "caption": "Taktsperre aufheben",
-                    "onClick": "AVHR_ResetLock($id);"
-            },
-            {
-                    "type": "Button",
-                    "caption": "Aktuellen Stand als Sollstand speichern",
-                    "onClick": "AVHR_SaveReference($id);"
-            },
-            {
-                    "type": "Button",
-                    "caption": "Sollstand zurückschreiben",
-                    "onClick": "AVHR_RestoreReference($id);",
-                    "confirm": "Alle abweichenden Werte (inkl. Ein/Aus und Betriebsmodus) in die Wärmepumpe schreiben?"
-            }
+        {
+            "type": "Button",
+            "caption": "Jetzt abfragen",
+            "onClick": "AVHR_Update($id);"
+        },
+        {
+            "type": "Button",
+            "caption": "Parameter jetzt lesen",
+            "onClick": "AVHR_ReadParameters($id);"
+        },
+        {
+            "type": "Button",
+            "caption": "Taktsperre aufheben",
+            "onClick": "AVHR_ResetLock($id);"
+        },
+        {
+            "type": "Button",
+            "caption": "Aktuellen Stand als Sollstand speichern",
+            "onClick": "AVHR_SaveReference($id);"
+        },
+        {
+            "type": "Button",
+            "caption": "Sollstand zurückschreiben",
+            "onClick": "AVHR_RestoreReference($id);",
+            "confirm": "Alle abweichenden Werte (inkl. Ein/Aus und Betriebsmodus) in die Wärmepumpe schreiben?"
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Sollstand ansehen und bearbeiten",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "Soll = gespeicherter Sollstand, Ist = zuletzt gelesen (rot = abweichend). Spalte \"Soll\" anklicken zum Ändern: ändert nur den Sollstand, schreibt nichts an die WP. Zurückschreiben mit \"Sollstand zurückschreiben\". Formular neu öffnen aktualisiert die Ist-Werte."
+                },
+                {
+                    "type": "List",
+                    "name": "ReferenceList",
+                    "caption": "Sollstand",
+                    "rowCount": 20,
+                    "add": false,
+                    "delete": false,
+                    "onEdit": "AVHR_SetReferenceValue($id, intval($ReferenceList['Register'], 16), (string) $ReferenceList['Soll']);",
+                    "columns": [
+                        {
+                            "caption": "Register",
+                            "name": "Register",
+                            "width": "90px"
+                        },
+                        {
+                            "caption": "Name",
+                            "name": "Name",
+                            "width": "auto"
+                        },
+                        {
+                            "caption": "Soll",
+                            "name": "Soll",
+                            "width": "100px",
+                            "edit": {
+                                "type": "ValidationTextBox"
+                            }
+                        },
+                        {
+                            "caption": "Ist",
+                            "name": "Ist",
+                            "width": "100px"
+                        },
+                        {
+                            "caption": "Status",
+                            "name": "Status",
+                            "width": "150px"
+                        }
+                    ]
+                }
+            ]
+        }
     ],
     "status": [
-        { "code": 102, "icon": "active", "caption": "Bereit" },
-        { "code": 201, "icon": "error", "caption": "Keine Gateway-Adresse eingetragen" }
+        {
+            "code": 102,
+            "icon": "active",
+            "caption": "Bereit"
+        },
+        {
+            "code": 201,
+            "icon": "error",
+            "caption": "Keine Gateway-Adresse eingetragen"
+        }
     ]
 }

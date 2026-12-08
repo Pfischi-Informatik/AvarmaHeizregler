@@ -356,6 +356,10 @@ class AvarmaHeizregler extends IPSModule
         $chk = $this->ReadPropertyBoolean('EnableParamCheck');
         $this->MaintainVariable('ParamAlert', 'Parameter weichen vom Sollstand ab', VARIABLETYPE_BOOLEAN, '~Alert', 97, $chk);
         $this->MaintainVariable('ParamDiff', 'Parameter-Abweichungen', VARIABLETYPE_STRING, '', 98, $chk);
+        $this->MaintainVariable('RestoreRef', 'Sollstand zurueckschreiben', VARIABLETYPE_BOOLEAN, '~Switch', 96, $chk);
+        if ($chk) {
+            $this->EnableAction('RestoreRef');
+        }
         $this->LogMessage(sprintf('Auswahl: %d Datenpunkte aktiv, %d entfernt%s', $active, count($removed),
             empty($removed) ? '' : ' (' . implode(', ', $removed) . ')'), KL_MESSAGE);
 
@@ -444,6 +448,35 @@ class AvarmaHeizregler extends IPSModule
         echo sprintf('Sollstand gespeichert (%d Register)', count($ref));
     }
 
+    /** Einen Sollwert im gespeicherten Sollstand aendern (Anzeigeeinheit, z.B. "8.0"); schreibt nichts an die WP. */
+    public function SetReferenceValue(int $Register, string $Value)
+    {
+        $ref = $this->reference();
+        if (!isset($ref[$Register])) {
+            echo sprintf('0x%04X ist nicht im Sollstand', $Register);
+            return;
+        }
+        $v = str_replace(',', '.', trim($Value));
+        if (!is_numeric($v)) {
+            echo "Ungueltiger Wert: $Value";
+            return;
+        }
+        $label = $this->regLabel($Register);
+        [$min, $max] = $this->regRange($Register);
+        if ($min !== null && ((float) $v < $min || (float) $v > $max)) {
+            echo sprintf('%s: %s ausserhalb %s-%s', $label, $v, $min, $max);
+            return;
+        }
+        $ref[$Register] = ((int) round((float) $v * $this->regDiv($Register))) & 0xFFFF;
+        $this->WriteAttributeString('Reference', json_encode($ref));
+        $this->LogMessage(sprintf('Sollstand geaendert: %s = %s', $label, $this->regValue($Register, $ref[$Register])), KL_MESSAGE);
+        $last = $this->lastSettings();
+        if (!empty($last)) {
+            $this->checkReference($last);
+        }
+        echo sprintf('Sollstand %s = %s gespeichert', $label, $this->regValue($Register, $ref[$Register]));
+    }
+
     /** Alle Abweichungen vom Sollstand zurueckschreiben, Ein/Aus zuletzt. */
     public function RestoreReference()
     {
@@ -490,6 +523,22 @@ class AvarmaHeizregler extends IPSModule
 
     public function RequestAction($Ident, $Value)
     {
+        // Schalter in der Visu: Sollstand zurueckschreiben, danach wieder aus
+        if ($Ident === 'RestoreRef') {
+            if (!$Value) {
+                return;
+            }
+            $this->SetValue('RestoreRef', true);
+            ob_start();   // Ergebnis steht im Log, kein Popup in der Visu
+            try {
+                $this->RestoreReference();
+            } finally {
+                ob_end_clean();
+                $this->SetValue('RestoreRef', false);
+            }
+            return;
+        }
+
         // Heizregler ein/aus
         if ($Ident === 'Active') {
             $this->SetValue('Active', (bool) $Value);
@@ -833,29 +882,59 @@ class AvarmaHeizregler extends IPSModule
                 return $name;
             }
         }
-        foreach (self::PARAMS as [$nr, $off, $div, $label]) {
-            if (0x2000 + $off === $reg) {
-                return sprintf('P%02d %s', $nr, $label);
+        $def = $this->paramByReg($reg);
+        return $def === null ? sprintf('0x%04X', $reg) : sprintf('P%02d %s', $def[0], $def[3]);
+    }
+
+    private function paramByReg(int $reg): ?array
+    {
+        foreach (array_merge(self::PARAMS, self::PARAMS_EXT) as $def) {
+            if (0x2000 + $def[1] === $reg) {
+                return $def;
             }
         }
-        return sprintf('0x%04X', $reg);
+        return null;
+    }
+
+    private function regDiv(int $reg): int
+    {
+        return (int) ($this->paramByReg($reg)[2] ?? 1);
+    }
+
+    /** [min, max] in Anzeigeeinheit; [null, null] = nur lesen bzw. unbekannt */
+    private function regRange(int $reg): array
+    {
+        foreach (self::SETPOINTS as [$ident, $name, $r, $profile, $min, $max]) {
+            if ($r === $reg) {
+                return [$min, $max];
+            }
+        }
+        $def = $this->paramByReg($reg);
+        return $def === null ? [null, null] : [$def[4], $def[5]];
     }
 
     /** Anzeigewert eines Rohwerts (Teiler der Parameter, Vorzeichen) */
     private function regValue(int $reg, int $raw): string
     {
-        $v = $this->signed($raw);
-        foreach (self::PARAMS as [$nr, $off, $div]) {
-            if (0x2000 + $off === $reg && $div != 1) {
-                return (string) round($v / $div, 2);
-            }
+        $v   = $this->signed($raw);
+        $div = $this->regDiv($reg);
+        return $div == 1 ? (string) $v : (string) round($v / $div, 2);
+    }
+
+    /** Zuletzt gelesener Stand (fuer Tabelle und Vergleich nach Aenderung) */
+    private function lastSettings(): array
+    {
+        $out = [];
+        foreach (json_decode($this->GetBuffer('LastSettings'), true) ?: [] as $reg => $v) {
+            $out[(int) $reg] = (int) $v;
         }
-        return (string) $v;
+        return $out;
     }
 
     /** Vergleicht, setzt Variablen, meldet nur beim Wechsel der Abweichungen. */
     private function checkReference(array $is): void
     {
+        $this->SetBuffer('LastSettings', json_encode($is));
         if (!$this->ReadPropertyBoolean('EnableParamCheck')) {
             return;
         }
@@ -1494,7 +1573,33 @@ class AvarmaHeizregler extends IPSModule
             $rows[] = $row;
         }
         $this->injectValues($form['elements'], 'Selection', $rows);
+        $this->injectValues($form['actions'], 'ReferenceList', $this->referenceRows());
         return json_encode($form);
+    }
+
+    /** Tabelle Sollstand/Ist fuer das Formular */
+    private function referenceRows(): array
+    {
+        $ref  = $this->reference();
+        $is   = $this->lastSettings();
+        $rows = [];
+        foreach ($ref as $reg => $raw) {
+            $known = isset($is[$reg]);
+            $diff  = $known && $is[$reg] !== $raw;
+            $row   = [
+                'Register' => sprintf('0x%04X', $reg),
+                'Name'     => $this->regLabel($reg),
+                'Soll'     => $this->regValue($reg, $raw),
+                'Ist'      => $known ? $this->regValue($reg, $is[$reg]) : '-',
+                'Status'   => $known ? ($diff ? 'abweichend' : 'ok') : 'noch nicht gelesen',
+                'editable' => $reg < 0x2000 || $this->regRange($reg)[0] !== null,
+            ];
+            if ($diff) {
+                $row['rowColor'] = '#F2DEDE';
+            }
+            $rows[] = $row;
+        }
+        return $rows;
     }
 
     private function injectValues(array &$elements, string $name, array $values): void

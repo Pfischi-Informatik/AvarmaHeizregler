@@ -9,6 +9,9 @@ class IPSModule {
     function ReadPropertyBoolean($n) { return $this->props[$n]; }
     function ReadPropertyInteger($n) { return $this->props[$n]; }
     function LogMessage($m, $l) { $this->log[] = $m; }
+    public $buf = [];
+    function SetBuffer($n, $v) { $this->buf[$n] = $v; }
+    function GetBuffer($n) { return $this->buf[$n] ?? ''; }
 }
 const KL_MESSAGE = 10206; const KL_ERROR = 10208; const KL_WARNING = 10204;
 require __DIR__ . '/../AvarmaHeizregler/module.php';
@@ -38,4 +41,15 @@ assert($c('regValue', 0x2009, (-5) & 0xFFFF) === '-5');
 
 $c('checkReference', array_replace($ref, [0x1002 => 45]));             // wieder alles gut
 assert($m->vals['ParamAlert'] === false && $m->vals['ParamDiff'] === 'keine');
+
+// Sollstand bearbeiten (Tabelle im Formular)
+assert(intval('0x2004', 16) === 0x2004);
+ob_start(); $m->SetReferenceValue(0x2004, '7,5'); $out = ob_get_clean();
+assert(json_decode($m->attr['Reference'], true)[0x2004] === 75, $out);
+assert($m->vals['ParamAlert'] === true && str_contains($m->vals['ParamDiff'], 'P06 A/C Hysterese: soll 7.5, ist 8'));
+ob_start(); $m->SetReferenceValue(0x2004, 'abc'); $m->SetReferenceValue(0x9999, '1'); ob_end_clean();
+assert(json_decode($m->attr['Reference'], true)[0x2004] === 75);
+$rows = $c('referenceRows');
+$r6 = array_values(array_filter($rows, fn($r) => $r['Register'] === '0x2004'))[0];
+assert($r6['Soll'] === '7.5' && $r6['Ist'] === '8' && $r6['Status'] === 'abweichend' && isset($r6['rowColor']));
 echo "ok\n";
