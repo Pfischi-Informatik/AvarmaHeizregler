@@ -266,6 +266,8 @@ class AvarmaHeizregler extends IPSModule
         $this->RegisterPropertyInteger('WriteDelay', 5);
         $this->RegisterPropertyInteger('WriteRetries', 3);
         $this->RegisterPropertyBoolean('EnableControl', false);
+        $this->RegisterPropertyBoolean('EnableParamCheck', true);
+        $this->RegisterPropertyInteger('NotifyID', 0);
 
         // Heizregler
         $this->RegisterPropertyInteger('RoomTempVar', 0);
@@ -302,6 +304,8 @@ class AvarmaHeizregler extends IPSModule
         $this->RegisterAttributeString('Starts', '[]');
         $this->RegisterAttributeInteger('LockUntil', 0);
         $this->RegisterAttributeBoolean('HeatOff', false);
+        // Sollstand: Register (dezimal) => Rohwert
+        $this->RegisterAttributeString('Reference', '{}');
 
         $this->RegisterTimer('Poll', 0, 'AVHR_Update($_IPS[\'TARGET\']);');
         $this->RegisterTimer('Flush', 0, 'AVHR_Flush($_IPS[\'TARGET\']);');
@@ -349,6 +353,9 @@ class AvarmaHeizregler extends IPSModule
             }
         }
         $this->RegisterVariableBoolean('Online', 'Verbindung OK', '', 99);
+        $chk = $this->ReadPropertyBoolean('EnableParamCheck');
+        $this->MaintainVariable('ParamAlert', 'Parameter weichen vom Sollstand ab', VARIABLETYPE_BOOLEAN, '~Alert', 97, $chk);
+        $this->MaintainVariable('ParamDiff', 'Parameter-Abweichungen', VARIABLETYPE_STRING, '', 98, $chk);
         $this->LogMessage(sprintf('Auswahl: %d Datenpunkte aktiv, %d entfernt%s', $active, count($removed),
             empty($removed) ? '' : ' (' . implode(', ', $removed) . ')'), KL_MESSAGE);
 
@@ -419,6 +426,66 @@ class AvarmaHeizregler extends IPSModule
             $this->SetValue('Starts', 0);
         }
         $this->LogMessage('Taktsperre manuell aufgehoben', KL_MESSAGE);
+    }
+
+    /** Aktuellen Stand der WP (0x1000-0x1005, P01-P115) als Sollstand merken. */
+    public function SaveReference()
+    {
+        $ref = $this->withBus(function () {
+            return $this->readSettings();
+        });
+        if ($ref === null) {
+            echo 'WP nicht erreichbar - Sollstand nicht gespeichert';
+            return;
+        }
+        $this->WriteAttributeString('Reference', json_encode($ref));
+        $this->LogMessage(sprintf('Sollstand gespeichert (%d Register)', count($ref)), KL_MESSAGE);
+        $this->checkReference($ref);
+        echo sprintf('Sollstand gespeichert (%d Register)', count($ref));
+    }
+
+    /** Alle Abweichungen vom Sollstand zurueckschreiben, Ein/Aus zuletzt. */
+    public function RestoreReference()
+    {
+        $ref = $this->reference();
+        if (empty($ref)) {
+            echo 'Kein Sollstand gespeichert';
+            return;
+        }
+        $msg = $this->withBus(function () use ($ref) {
+            $is = $this->readSettings();
+            if ($is === null) {
+                return 'WP nicht erreichbar';
+            }
+            $todo = $this->diffRegs($ref, $is);
+            if (empty($todo)) {
+                return 'Alle Werte entsprechen bereits dem Sollstand';
+            }
+            // Parameter, dann Modus, dann Sollwerte, Ein/Aus zuletzt
+            uksort($todo, function ($a, $b) {
+                $rank = function ($r) {
+                    return $r === self::REG_ONOFF ? 3 : ($r === self::REG_MODE ? 1 : ($r >= 0x2000 ? 0 : 2));
+                };
+                return [$rank($a), $a] <=> [$rank($b), $b];
+            });
+            $lines = [];
+            foreach (array_keys($todo) as $reg) {
+                $ok      = $this->writeReg($reg, $ref[$reg]);
+                $lines[] = sprintf('%s: %s', $this->regLabel($reg), $ok ? 'geschrieben' : 'FEHLER');
+                usleep(120000);
+            }
+            usleep(250000);
+            $after = $this->readSettings();
+            $left  = $after === null ? $todo : $this->diffRegs($ref, $after);
+            $this->checkReference($after ?? $is);
+            $this->LogMessage('Sollstand zurueckgeschrieben: ' . implode('; ', $lines), empty($left) ? KL_MESSAGE : KL_ERROR);
+            return implode("\n", $lines) . "\n\n" . (empty($left) ? 'Rueckgelesen: alles OK'
+                : 'Weicht nach dem Schreiben noch ab: ' . implode(', ', array_map(function ($r) {
+                    return $this->regLabel($r);
+                }, array_keys($left))));
+        });
+        echo $msg ?? 'Bus belegt oder WP nicht erreichbar';
+        $this->ReadParameters();   // Variablen auffrischen
     }
 
     public function RequestAction($Ident, $Value)
@@ -579,6 +646,11 @@ class AvarmaHeizregler extends IPSModule
                 }
             }
 
+            // 5b. Vergleich mit dem Sollstand (nur wenn der Parameterblock frisch ist)
+            if ($ctrl !== null && $params !== null && empty($skip)) {
+                $this->checkReference($ctrl + $params);
+            }
+
             // 6. Betriebsmodus zurueckrechnen
             if ($ctrl !== null && !in_array('Mode', $skip, true) && $this->isActive('Mode')) {
                 usleep(80000);
@@ -634,9 +706,14 @@ class AvarmaHeizregler extends IPSModule
                 $ok = $this->writeReg(self::REG_MODE, $bits);
                 usleep(120000);
                 $ok = $this->writeReg(self::REG_P19, $otc) && $ok;
+                $ref = [self::REG_MODE => $bits, self::REG_P19 => $otc];
                 if ($this->ReadPropertyBoolean('SyncP01')) {
                     usleep(120000);
                     $ok = $this->writeReg(self::REG_P01, $bits) && $ok;
+                    $ref[self::REG_P01] = $bits;
+                }
+                if ($ok) {
+                    $this->referenceUpdate($ref);
                 }
                 $out['expect'][self::REG_MODE] = $bits;
                 $out['params']                 = true;
@@ -644,6 +721,9 @@ class AvarmaHeizregler extends IPSModule
             } else {
                 $ok = $this->writeReg($item['reg'], $item['raw']);
                 $out['expect'][$item['reg']] = $item['raw'];
+                if ($ok) {
+                    $this->referenceUpdate([$item['reg'] => $item['raw']]);
+                }
                 if (!empty($item['param'])) {
                     $out['params'] = true;
                 }
@@ -661,6 +741,169 @@ class AvarmaHeizregler extends IPSModule
             $this->pendingRequeue($failed);
         }
         return $out;
+    }
+
+    // =====================================================================
+    // Sollstand (Erkennung von zurueckgesetzten Parametern)
+    // =====================================================================
+
+    /** P87 loest selbst einen Werksreset aus - nie vergleichen/schreiben */
+    private const REF_EXCLUDE = [0x2055];
+
+    /** Eigener Buszugriff fuer Formular-Buttons; null = Bus belegt/offline */
+    private function withBus(callable $fn)
+    {
+        if (trim($this->ReadPropertyString('Host')) === '') {
+            return null;
+        }
+        $sem = 'AVHR_Bus_' . $this->InstanceID;
+        if (!IPS_SemaphoreEnter($sem, 15000)) {
+            return null;
+        }
+        try {
+            return $this->connect() ? $fn() : null;
+        } finally {
+            if (is_resource($this->fp)) {
+                @fclose($this->fp);
+            }
+            $this->fp = null;
+            IPS_SemaphoreLeave($sem);
+        }
+    }
+
+    /** Steuerblock + Parameterblock roh, Register => Wert; null bei Lesefehler */
+    private function readSettings(): ?array
+    {
+        $ctrl = $this->readBlock(0x1000, 6);
+        usleep(100000);
+        $params = $this->readBlock(0x2001, 0x6F);
+        if ($ctrl === null || $params === null) {
+            return null;
+        }
+        $all = $ctrl + $params;
+        foreach (self::REF_EXCLUDE as $r) {
+            unset($all[$r]);
+        }
+        return $all;
+    }
+
+    private function reference(): array
+    {
+        $ref = [];
+        foreach (json_decode($this->ReadAttributeString('Reference'), true) ?: [] as $reg => $v) {
+            $ref[(int) $reg] = (int) $v;
+        }
+        return $ref;
+    }
+
+    /** Eigene, erfolgreiche Schreibzugriffe in den Sollstand uebernehmen */
+    private function referenceUpdate(array $regs): void
+    {
+        $ref = $this->reference();
+        if (empty($ref)) {
+            return;
+        }
+        foreach ($regs as $reg => $raw) {
+            if (isset($ref[$reg])) {
+                $ref[$reg] = $raw & 0xFFFF;
+            }
+        }
+        $this->WriteAttributeString('Reference', json_encode($ref));
+    }
+
+    /** Register, deren Ist-Wert vom Sollstand abweicht: Register => Istwert */
+    private function diffRegs(array $ref, array $is): array
+    {
+        $out = [];
+        foreach ($ref as $reg => $want) {
+            if (isset($is[$reg]) && $is[$reg] !== $want && !in_array($reg, self::REF_EXCLUDE, true)) {
+                $out[$reg] = $is[$reg];
+            }
+        }
+        return $out;
+    }
+
+    private function regLabel(int $reg): string
+    {
+        if ($reg === self::REG_MODE) {
+            return 'Modus-Register';
+        }
+        foreach (self::SETPOINTS as [$ident, $name, $r]) {
+            if ($r === $reg) {
+                return $name;
+            }
+        }
+        foreach (self::PARAMS as [$nr, $off, $div, $label]) {
+            if (0x2000 + $off === $reg) {
+                return sprintf('P%02d %s', $nr, $label);
+            }
+        }
+        return sprintf('0x%04X', $reg);
+    }
+
+    /** Anzeigewert eines Rohwerts (Teiler der Parameter, Vorzeichen) */
+    private function regValue(int $reg, int $raw): string
+    {
+        $v = $this->signed($raw);
+        foreach (self::PARAMS as [$nr, $off, $div]) {
+            if (0x2000 + $off === $reg && $div != 1) {
+                return (string) round($v / $div, 2);
+            }
+        }
+        return (string) $v;
+    }
+
+    /** Vergleicht, setzt Variablen, meldet nur beim Wechsel der Abweichungen. */
+    private function checkReference(array $is): void
+    {
+        if (!$this->ReadPropertyBoolean('EnableParamCheck')) {
+            return;
+        }
+        $ref = $this->reference();
+        if (empty($ref)) {
+            $this->SetValue('ParamDiff', 'Kein Sollstand gespeichert');
+            return;
+        }
+        $diff  = $this->diffRegs($ref, $is);
+        $lines = [];
+        foreach ($diff as $reg => $raw) {
+            $lines[] = sprintf('%s: soll %s, ist %s', $this->regLabel($reg),
+                $this->regValue($reg, $ref[$reg]), $this->regValue($reg, $raw));
+        }
+        $text = empty($lines) ? 'keine' : implode("\n", $lines);
+        if ($text === $this->GetValue('ParamDiff')) {
+            return;
+        }
+        $this->SetValue('ParamDiff', $text);
+        $this->SetValue('ParamAlert', !empty($lines));
+        if (empty($lines)) {
+            $this->LogMessage('Parameter entsprechen wieder dem Sollstand', KL_MESSAGE);
+            return;
+        }
+        $this->LogMessage(sprintf('%d Parameter weichen vom Sollstand ab (Reset nach Stromausfall?): %s',
+            count($lines), implode('; ', $lines)), KL_ERROR);
+        $this->notify('Avarma: Parameter abweichend',
+            sprintf('%d Werte weichen vom Sollstand ab, z.B. %s. In der Instanz "Sollstand zurueckschreiben".',
+                count($lines), $lines[0]));
+    }
+
+    /** Push ueber Kachel-Visualisierung oder WebFront, je nach gewaehlter Instanz */
+    private function notify(string $title, string $text): void
+    {
+        $id = $this->ReadPropertyInteger('NotifyID');
+        if ($id <= 0 || !IPS_InstanceExists($id)) {
+            return;
+        }
+        try {
+            // Kachel-Visualisierung; alles andere wird als WebFront-Konfigurator behandelt
+            if (IPS_GetInstance($id)['ModuleInfo']['ModuleID'] === '{B5B875BB-9B76-45FD-4E67-2607E45B3AC4}') {
+                VISU_PostNotification($id, $title, $text, 'Warning', $this->InstanceID);
+            } else {
+                WFC_PushNotification($id, substr($title, 0, 32), substr($text, 0, 256), 'alarm', $this->InstanceID);
+            }
+        } catch (Throwable $e) {
+            $this->LogMessage('Push fehlgeschlagen: ' . $e->getMessage(), KL_WARNING);
+        }
     }
 
     // =====================================================================
@@ -843,6 +1086,7 @@ class AvarmaHeizregler extends IPSModule
         }
         usleep(100000);
         if ($this->writeReg(0x1002, $value)) {
+            $this->referenceUpdate([0x1002 => $value]);
             $this->SetValue('P02_HeatSet', $value);
             $this->WriteAttributeInteger('LastChange', time());
             $this->LogMessage(sprintf('Sollwert Heizen %d -> %d (%s)', $cur, $value, $why), KL_MESSAGE);

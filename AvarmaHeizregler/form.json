@@ -28,6 +28,16 @@
         },
         {
             "type": "ExpansionPanel",
+            "caption": "Sollstand (Reset nach Stromausfall erkennen)",
+            "expanded": true,
+            "items": [
+                { "type": "Label", "caption": "Vergleicht bei jedem Parameter-Lesen 0x1000-0x1005 und P01-P115 mit dem gespeicherten Sollstand. Abweichung: Variable \"Parameter weichen vom Sollstand ab\", Fehler im Log und optional Push. Was das Modul selbst schreibt, wird in den Sollstand übernommen; Änderungen am Bedienteil danach mit \"Sollstand speichern\" bestätigen." },
+                { "type": "CheckBox", "name": "EnableParamCheck", "caption": "Parameter mit Sollstand vergleichen" },
+                { "type": "SelectInstance", "name": "NotifyID", "caption": "Push über (Kachel-Visualisierung oder WebFront, leer = kein Push)" }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
             "caption": "Datenpunkte (Auswahl der Variablen)",
             "items": [
                 { "type": "Label", "caption": "Aktiv = Variable anlegen. Abwählen löscht die Variable samt Archivdaten. Schreiben = Parameter darf aus Symcon geschrieben werden (nur bei Bereich ≠ \"nur lesen\"). \"Heizregler: immer aktiv\" (grün bei eingeschaltetem Heizregler) = wird unabhängig vom Haken angelegt. Änderungen erst mit \"Übernehmen\" wirksam." },
@@ -91,9 +101,32 @@
         }
     ],
     "actions": [
-        { "type": "Button", "caption": "Jetzt abfragen", "onClick": "AVHR_Update($id);" },
-        { "type": "Button", "caption": "Parameter jetzt lesen", "onClick": "AVHR_ReadParameters($id);" },
-        { "type": "Button", "caption": "Taktsperre aufheben", "onClick": "AVHR_ResetLock($id);" }
+            {
+                    "type": "Button",
+                    "caption": "Jetzt abfragen",
+                    "onClick": "AVHR_Update($id);"
+            },
+            {
+                    "type": "Button",
+                    "caption": "Parameter jetzt lesen",
+                    "onClick": "AVHR_ReadParameters($id);"
+            },
+            {
+                    "type": "Button",
+                    "caption": "Taktsperre aufheben",
+                    "onClick": "AVHR_ResetLock($id);"
+            },
+            {
+                    "type": "Button",
+                    "caption": "Aktuellen Stand als Sollstand speichern",
+                    "onClick": "AVHR_SaveReference($id);"
+            },
+            {
+                    "type": "Button",
+                    "caption": "Sollstand zurückschreiben",
+                    "onClick": "AVHR_RestoreReference($id);",
+                    "confirm": "Alle abweichenden Werte (inkl. Ein/Aus und Betriebsmodus) in die Wärmepumpe schreiben?"
+            }
     ],
     "status": [
         { "code": 102, "icon": "active", "caption": "Bereit" },

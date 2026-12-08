@@ -82,6 +82,27 @@ Vorlauf, Spreizung, Raumkorrektur, Starts im Fenster, Taktsperre bis.
 Mit "Heizregler aktiv" laesst er sich in der Visualisierung ein- und
 ausschalten.
 
+## Sollstand (Reset nach Stromausfall)
+
+Die Avarma laedt nach einem Stromausfall teils die Werkseinstellungen
+(beobachtet 2026-12-08: WP aus, Modus Heizen, P01-P08, P35, P45, P46,
+P104-P106, P114 auf Werkswerten), obwohl P70 Netzausfall-Speicher = 1 ist.
+
+- **Aktuellen Stand als Sollstand speichern**: liest 0x1000-0x1005 und
+  P01-P115 (ohne P87) und merkt sie sich.
+- Bei jedem Parameter-Lesen wird verglichen. Abweichung: Variable
+  "Parameter weichen vom Sollstand ab" (~Alert), Liste in
+  "Parameter-Abweichungen", Fehler im Log und optional Push ueber die
+  gewaehlte Kachel-Visualisierung (`VISU_PostNotification`) bzw. den
+  WebFront (`WFC_PushNotification`). Gemeldet wird nur beim Wechsel.
+- **Sollstand zurueckschreiben**: schreibt nur die abweichenden Register
+  (Parameter, Modus, Sollwerte, Ein/Aus zuletzt) und liest zurueck.
+- Was das Modul selbst schreibt (Variablen, Heizregler), wird in den
+  Sollstand uebernommen. Aenderungen am Bedienteil mit "Sollstand speichern"
+  bestaetigen, sonst gelten sie als Abweichung.
+
+Test ohne Symcon: `php -d zend.assertions=1 -d assert.exception=1 .test/reference.php`
+
 ## Funktionen fuer eigene Skripte
 
 ```php
@@ -89,6 +110,8 @@ AVHR_Update($id);                    // sofort lesen, ausstehende Aenderungen sc
 AVHR_ReadParameters($id);            // Parameterblock sofort lesen
 AVHR_WriteParameter($id, 45, 52);    // Parameter schreiben, hier P45 = 52
 AVHR_ResetLock($id);                 // Taktsperre aufheben
+AVHR_SaveReference($id);             // aktuellen WP-Stand als Sollstand merken
+AVHR_RestoreReference($id);          // Abweichungen zuruecksetzen, Ein/Aus zuletzt
 ```
 
 `AVHR_WriteParameter` schreibt nur freigegebene Parameter (Hauptschalter +
