@@ -896,9 +896,10 @@ class AvarmaHeizregler extends IPSModule
         return null;
     }
 
-    private function regDiv(int $reg): int
+    /** Teiler Rohwert -> Anzeige (auch < 1, z.B. P60 mit 0.1) */
+    private function regDiv(int $reg): float
     {
-        return (int) ($this->paramByReg($reg)[2] ?? 1);
+        return (float) ($this->paramByReg($reg)[2] ?? 1);
     }
 
     /** [min, max] in Anzeigeeinheit; [null, null] = nur lesen bzw. unbekannt */

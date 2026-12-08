@@ -52,4 +52,7 @@ assert(json_decode($m->attr['Reference'], true)[0x2004] === 75);
 $rows = $c('referenceRows');
 $r6 = array_values(array_filter($rows, fn($r) => $r['Register'] === '0x2004'))[0];
 assert($r6['Soll'] === '7.5' && $r6['Ist'] === '8' && $r6['Status'] === 'abweichend' && isset($r6['rowColor']));
+assert($c('regValue', 0x203A, 60) === '600');                 // P60: Teiler 0.1
+ob_start(); $m->attr['Reference'] = json_encode(json_decode($m->attr['Reference'], true) + [0x203A => 60]); $m->SetReferenceValue(0x203A, '700'); ob_end_clean();
+assert(json_decode($m->attr['Reference'], true)[0x203A] === 70);
 echo "ok\n";
