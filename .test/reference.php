@@ -55,4 +55,13 @@ assert($r6['Soll'] === '7.5' && $r6['Ist'] === '8' && $r6['Status'] === 'abweich
 assert($c('regValue', 0x203A, 60) === '600');                 // P60: Teiler 0.1
 ob_start(); $m->attr['Reference'] = json_encode(json_decode($m->attr['Reference'], true) + [0x203A => 60]); $m->SetReferenceValue(0x203A, '700'); ob_end_clean();
 assert(json_decode($m->attr['Reference'], true)[0x203A] === 70);
+// Sollstand speichern: bei Abweichung nicht ueberschreiben (Fall 2026-12-08: Tabelle P45=50, WP noch 60)
+$m->attr['Reference'] = json_encode([0x1002 => 34, 0x202B => 50]);
+$out = $c('saveReferenceFrom', [0x1002 => 34, 0x202B => 60], false);
+assert(str_contains($out, 'Nicht gespeichert') && str_contains($out, 'P45 Verdichter Maximalfrequenz: Sollstand 50, WP 60'), $out);
+assert(json_decode($m->attr['Reference'], true)[0x202B] === 50);
+$out = $c('saveReferenceFrom', [0x1002 => 34, 0x202B => 60], true);        // bewusst uebernehmen
+assert(str_contains($out, 'Sollstand gespeichert') && json_decode($m->attr['Reference'], true)[0x202B] === 60);
+$m->attr['Reference'] = '{}';                                               // erster Sollstand
+assert(str_contains($c('saveReferenceFrom', [0x1002 => 34], false), 'Sollstand gespeichert'));
 echo "ok\n";

@@ -89,7 +89,12 @@ Die Avarma laedt nach einem Stromausfall teils die Werkseinstellungen
 P104-P106, P114 auf Werkswerten), obwohl P70 Netzausfall-Speicher = 1 ist.
 
 - **Aktuellen Stand als Sollstand speichern**: liest 0x1000-0x1005 und
-  P01-P115 (ohne P87) und merkt sie sich.
+  P01-P115 (ohne P87) und merkt sie sich. Weicht die WP vom bisherigen
+  Sollstand ab, wird nicht gespeichert und die Abweichungen werden
+  angezeigt: sonst gingen in der Tabelle geaenderte, noch nicht
+  zurueckgeschriebene Sollwerte verloren.
+- **Abweichungen als Sollstand uebernehmen**: speichert trotzdem (mit
+  Rueckfrage), z.B. nach einer gewollten Aenderung am Bedienteil.
 - Bei jedem Parameter-Lesen wird verglichen. Abweichung: Variable
   "Parameter weichen vom Sollstand ab" (~Alert), Liste in
   "Parameter-Abweichungen", Fehler im Log und optional Push ueber die
@@ -103,8 +108,8 @@ P104-P106, P114 auf Werkswerten), obwohl P70 Netzausfall-Speicher = 1 ist.
   und Status je Register, abweichende Zeilen rot. Spalte "Soll" ist
   editierbar und aendert nur den Sollstand, nicht die WP.
 - Was das Modul selbst schreibt (Variablen, Heizregler), wird in den
-  Sollstand uebernommen. Aenderungen am Bedienteil mit "Sollstand speichern"
-  bestaetigen, sonst gelten sie als Abweichung.
+  Sollstand uebernommen. Aenderungen am Bedienteil mit "Abweichungen als Sollstand
+  uebernehmen" bestaetigen, sonst gelten sie als Abweichung.
 
 Test ohne Symcon: `php -d zend.assertions=1 -d assert.exception=1 .test/reference.php`
 
@@ -115,7 +120,8 @@ AVHR_Update($id);                    // sofort lesen, ausstehende Aenderungen sc
 AVHR_ReadParameters($id);            // Parameterblock sofort lesen
 AVHR_WriteParameter($id, 45, 52);    // Parameter schreiben, hier P45 = 52
 AVHR_ResetLock($id);                 // Taktsperre aufheben
-AVHR_SaveReference($id);             // aktuellen WP-Stand als Sollstand merken
+AVHR_SaveReference($id);             // aktuellen WP-Stand als Sollstand merken (nicht bei Abweichung)
+AVHR_SaveReferenceForce($id);        // dito, Abweichungen werden uebernommen
 AVHR_RestoreReference($id);          // Abweichungen zuruecksetzen, Ein/Aus zuletzt
 AVHR_SetReferenceValue($id, 0x202B, '60');  // Sollstand P45 = 60 (schreibt nicht an die WP)
 ```

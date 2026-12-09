@@ -432,20 +432,48 @@ class AvarmaHeizregler extends IPSModule
         $this->LogMessage('Taktsperre manuell aufgehoben', KL_MESSAGE);
     }
 
-    /** Aktuellen Stand der WP (0x1000-0x1005, P01-P115) als Sollstand merken. */
+    /**
+     * Aktuellen Stand der WP (0x1000-0x1005, P01-P115) als Sollstand merken.
+     * Weicht die WP vom bisherigen Sollstand ab, wird nicht gespeichert: sonst
+     * gingen geaenderte, noch nicht zurueckgeschriebene Sollwerte verloren.
+     */
     public function SaveReference()
     {
-        $ref = $this->withBus(function () {
+        $this->saveReferenceRun(false);
+    }
+
+    /** Wie SaveReference, uebernimmt Abweichungen aber ohne Rueckfrage (z.B. nach Aenderung am Bedienteil). */
+    public function SaveReferenceForce()
+    {
+        $this->saveReferenceRun(true);
+    }
+
+    private function saveReferenceRun(bool $force): void
+    {
+        $is = $this->withBus(function () {
             return $this->readSettings();
         });
-        if ($ref === null) {
-            echo 'WP nicht erreichbar - Sollstand nicht gespeichert';
-            return;
+        echo $is === null ? 'WP nicht erreichbar - Sollstand nicht gespeichert' : $this->saveReferenceFrom($is, $force);
+    }
+
+    private function saveReferenceFrom(array $is, bool $force): string
+    {
+        $old  = $this->reference();
+        $diff = $this->diffRegs($old, $is);
+        if (!$force && !empty($diff)) {
+            $lines = [];
+            foreach ($diff as $reg => $raw) {
+                $lines[] = sprintf('%s: Sollstand %s, WP %s', $this->regLabel($reg),
+                    $this->regValue($reg, $old[$reg]), $this->regValue($reg, $raw));
+            }
+            return "Nicht gespeichert - die WP weicht vom Sollstand ab:\n" . implode("\n", $lines)
+                . "\n\nSollstand an die WP: \"Sollstand zurückschreiben\".\n"
+                . 'Stand der WP übernehmen: "Abweichungen als Sollstand übernehmen".';
         }
-        $this->WriteAttributeString('Reference', json_encode($ref));
-        $this->LogMessage(sprintf('Sollstand gespeichert (%d Register)', count($ref)), KL_MESSAGE);
-        $this->checkReference($ref);
-        echo sprintf('Sollstand gespeichert (%d Register)', count($ref));
+        $this->WriteAttributeString('Reference', json_encode($is));
+        $this->LogMessage(sprintf('Sollstand gespeichert (%d Register)', count($is)), KL_MESSAGE);
+        $this->checkReference($is);
+        return sprintf('Sollstand gespeichert (%d Register)', count($is));
     }
 
     /** Einen Sollwert im gespeicherten Sollstand aendern (Anzeigeeinheit, z.B. "8.0"); schreibt nichts an die WP. */

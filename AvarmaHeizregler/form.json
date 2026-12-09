@@ -346,6 +346,12 @@
         },
         {
             "type": "Button",
+            "caption": "Abweichungen als Sollstand übernehmen",
+            "onClick": "AVHR_SaveReferenceForce($id);",
+            "confirm": "Den aktuellen Stand der Wärmepumpe als Sollstand übernehmen? Geänderte, noch nicht zurückgeschriebene Sollwerte gehen dabei verloren."
+        },
+        {
+            "type": "Button",
             "caption": "Sollstand zurückschreiben",
             "onClick": "AVHR_RestoreReference($id);",
             "confirm": "Alle abweichenden Werte (inkl. Ein/Aus und Betriebsmodus) in die Wärmepumpe schreiben?"
