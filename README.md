@@ -30,7 +30,8 @@ Alle Funktionen werden in der Instanzkonfiguration einzeln eingeschaltet.
 | Betriebswerte zyklisch lesen (Temperaturen, Druecke, Frequenzen, Status) | Abfrage aktiv, Abfrageintervall | an, 30 s |
 | Systemparameter P00-P115 und erweiterte P116-P136 lesen | Parameter-Leseintervall | 600 s |
 | Parameter schreiben, mit Bereichspruefung | Hauptschalter + Haken "Schreiben" pro Datenpunkt | aus |
-| Heizregler | Heizregler (Sollwertfuehrung P02, Taktsperre, Heizgrenze) | aus |
+| Modul-Steuerung Heizen (umschaltbar gegen WP-Firmware) | Modul-Steuerung verfuegbar + Variable "Steuerung durch Modul" | aus |
+| Taupunktschutz Kuehlen | Taupunktschutz beim Kuehlen + Raumfuehler | aus |
 
 ### Datenpunkte waehlen
 
@@ -54,10 +55,20 @@ Ist der Heizregler aktiv, ueberschreibt er "Sollwert Heizen" beim naechsten Lauf
 Betriebsmodi: Trinkwasser, Heizen, Trinkwasser + Heizen, Kuehlen,
 Trinkwasser + Kuehlen, OTC, Trinkwasser + OTC.
 
-## Heizregler
+## Modul-Steuerung Heizen
+
+Freiwillig: Die Variable **"Steuerung durch Modul (aus = WP-Firmware)"**
+schaltet um, auch in der Visualisierung. Aus = die WP regelt selbst (z.B.
+OTC), das Modul liest nur.
+
+Beim Einschalten stellt das Modul OTC auf den gleichwertigen Modus mit festem
+Sollwert um (Trinkwasser + OTC -> Trinkwasser + Heizen, OTC -> Heizen) und
+merkt sich den alten Modus. Beim Ausschalten stellt es ihn wieder her. Beide
+Wechsel landen im Sollstand.
 
 Laeuft nur im Modus "Heizen" oder "Trinkwasser + Heizen", nicht bei aktivem
-Raumthermostat (P67 = 1) und pausiert, solange Trinkwasser bereitet wird.
+Raumthermostat (P67 = 1), pausiert waehrend Trinkwasser und Abtauen (plus
+5 min danach).
 
 1. **Ziel-Ruecklauf** aus einer Geraden zwischen zwei Punkten der
    Aussentemperatur (1-h-Mittel), plus Parallelverschiebung.
@@ -67,9 +78,15 @@ Raumthermostat (P67 = 1) und pausiert, solange Trinkwasser bereitet wird.
    gilt der Ersatzwert (4 K).
 3. **Raumkorrektur** (optional, mit Raumtemperatur-Variable): alle 15 min um
    0,5 K Richtung Raum-Ziel (22 °C), hoechstens ±3 K.
-4. **Sollwertfuehrung P02**: Verdichter aus -> direkt auf Ziel. Laeuft er,
-   hoechstens 1 K anheben alle 10 min. Absenken sofort, wenn der Vorlauf schon
-   darunter liegt, sonst spaetestens nach 30 min (Absenkbremse).
+4. **Tieflauf-Fuehrung P02**: Die Firmware drosselt erst, wenn der Vorlauf
+   den Sollwert erreicht, und schaltet ca. 1 K darueber ab (aus Messdaten,
+   nicht vom Hersteller bestaetigt). Verdichter aus -> Sollwert auf Ziel.
+   Laeuft er, steht der Sollwert knapp unter dem Vorlauf: die WP bleibt
+   gedrosselt (bis P46) statt abzuschalten. Hoechstens bis Ziel + 2 K, dann
+   darf sie abschalten. Liegt der Ruecklauf laenger als 30 min mehr als 3 K
+   unter dem Ziel, gibt das Modul die volle Leistung frei (Sollwert = Ziel).
+   Geschrieben wird hoechstens alle 120 s, Anheben gegen drohendes Abschalten
+   sofort. Mit Modul-Steuerung eine kleinere Hysterese P06 (3-4 K) waehlen.
 5. **Taktsperre**: 2 Verdichterstarts innerhalb von 45 min (ohne
    Trinkwasser) -> 120 min Pause mit Sollwert 20 °C. Ein laufender Zyklus
    darf zu Ende laufen. Aufheben per Button **Taktsperre aufheben**.
@@ -79,8 +96,24 @@ Raumthermostat (P67 = 1) und pausiert, solange Trinkwasser bereitet wird.
 Was der Regler gerade tut, steht in der Variable "Heizregler Status".
 Weitere Variablen: Aussentemperatur (1-h-Mittel), Ziel Ruecklauf, Ziel
 Vorlauf, Spreizung, Raumkorrektur, Starts im Fenster, Taktsperre bis.
-Mit "Heizregler aktiv" laesst er sich in der Visualisierung ein- und
-ausschalten.
+
+## Taupunktschutz Kuehlen
+
+Eigener Schalter, wirkt im Modus "Kuehlen" / "Trinkwasser + Kuehlen" immer,
+auch wenn die WP-Firmware regelt. Unter "Kuehlen: Taupunktschutz" Raumfuehler
+als Paare Temperatur + Feuchte eintragen (z.B. KNX). Massgeblich ist der
+hoechste Taupunkt (Magnus-Formel).
+
+- Sollwert Kuehlen P03 = max(Wunsch, aufgerundet Taupunkt + 2 K)
+- kein gueltiger Fuehlerwert (fehlt, aelter als 60 min, unplausibel) -> P03
+  = 25 °C, Kuehlen praktisch gesperrt, Log + Push
+- Vorlauf oder Ruecklauf bei laufender Kuehlung unter Taupunkt + 1 K ->
+  P03 = 25 °C, Log + Push
+
+Variablen: Taupunkt (hoechster Raum), Kuehlen: tiefster erlaubter Sollwert,
+Taupunktschutz Status. Raeume ohne Feuchtefuehler sind nicht geschuetzt; ein
+Bad treibt den Taupunkt nach dem Duschen hoch und gehoert eher nicht in die
+Liste.
 
 ## Sollstand (Reset nach Stromausfall)
 
@@ -112,6 +145,7 @@ P104-P106, P114 auf Werkswerten), obwohl P70 Netzausfall-Speicher = 1 ist.
   uebernehmen" bestaetigen, sonst gelten sie als Abweichung.
 
 Test ohne Symcon: `php -d zend.assertions=1 -d assert.exception=1 .test/reference.php`
+und `.test/control.php` (Tieflauf-Fuehrung, Taupunkt).
 
 ## Funktionen fuer eigene Skripte
 

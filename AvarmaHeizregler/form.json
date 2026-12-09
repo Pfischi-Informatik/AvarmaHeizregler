@@ -81,7 +81,12 @@
                 {
                     "type": "CheckBox",
                     "name": "EnableControl",
-                    "caption": "Heizregler (Sollwertführung P02, Taktsperre, Heizgrenze)"
+                    "caption": "Modul-Steuerung verfügbar (umschalten mit Variable \"Steuerung durch Modul\", aus = WP-Firmware regelt)"
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "EnableDewGuard",
+                    "caption": "Taupunktschutz beim Kühlen (wirkt auch, wenn die WP-Firmware regelt)"
                 }
             ]
         },
@@ -280,19 +285,43 @@
         },
         {
             "type": "ExpansionPanel",
-            "caption": "Heizregler: Sollwertführung und Taktsperre",
+            "caption": "Modul-Steuerung: Tieflauf-Führung und Taktsperre",
             "items": [
                 {
-                    "type": "NumberSpinner",
-                    "name": "RaiseIntervalMin",
-                    "caption": "Anheben bei laufendem Verdichter: höchstens 1 K alle",
-                    "suffix": "min"
+                    "type": "Label",
+                    "caption": "Läuft der Verdichter, steht der Sollwert Heizen knapp unter dem Vorlauf: die WP bleibt gedrosselt statt abzuschalten. Mit Modul-Steuerung eine kleinere Hysterese P06 (z.B. 3-4 K) verwenden."
                 },
                 {
                     "type": "NumberSpinner",
-                    "name": "LowerMaxWaitMin",
-                    "caption": "Absenkbremse: spätestens 1 K absenken nach",
-                    "suffix": "min"
+                    "name": "TrackMaxAbove",
+                    "caption": "Vorlauf darf das Ziel übersteigen um höchstens",
+                    "suffix": "K",
+                    "digits": 1,
+                    "minimum": 0,
+                    "maximum": 8
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "BoostBelow",
+                    "caption": "Leistung freigeben, wenn Rücklauf unter Ziel um mehr als",
+                    "suffix": "K",
+                    "digits": 1,
+                    "minimum": 0.5,
+                    "maximum": 10
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "BoostAfterMin",
+                    "caption": "... und zwar länger als",
+                    "suffix": "min",
+                    "minimum": 5
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "MinWriteSec",
+                    "caption": "Sollwert höchstens schreiben alle (Anheben gegen Abschalten sofort)",
+                    "suffix": "s",
+                    "minimum": 30
                 },
                 {
                     "type": "NumberSpinner",
@@ -319,6 +348,77 @@
                     "suffix": "°C",
                     "minimum": 10,
                     "maximum": 30
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Kühlen: Taupunktschutz",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "Im Kühlbetrieb (Modus Kühlen / Trinkwasser + Kühlen) setzt das Modul den Sollwert Kühlen nie unter Taupunkt + Abstand. Maßgeblich ist der höchste Taupunkt aller Räume. Ohne gültigen Fühlerwert oder wenn das Wasser den Taupunkt fast erreicht: Sollwert 25 °C (Kühlen praktisch gesperrt) und Push."
+                },
+                {
+                    "type": "List",
+                    "name": "DewSensors",
+                    "caption": "Raumfühler",
+                    "rowCount": 6,
+                    "add": true,
+                    "delete": true,
+                    "columns": [
+                        {
+                            "caption": "Raum",
+                            "name": "Name",
+                            "width": "150px",
+                            "add": "",
+                            "edit": {
+                                "type": "ValidationTextBox"
+                            }
+                        },
+                        {
+                            "caption": "Temperatur",
+                            "name": "Temp",
+                            "width": "auto",
+                            "add": 0,
+                            "edit": {
+                                "type": "SelectVariable"
+                            }
+                        },
+                        {
+                            "caption": "Feuchte",
+                            "name": "Hum",
+                            "width": "auto",
+                            "add": 0,
+                            "edit": {
+                                "type": "SelectVariable"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "CoolTarget",
+                    "caption": "Sollwert Kühlen (Wunsch)",
+                    "suffix": "°C",
+                    "minimum": 7,
+                    "maximum": 25
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "DewMargin",
+                    "caption": "Abstand zum Taupunkt",
+                    "suffix": "K",
+                    "digits": 1,
+                    "minimum": 1,
+                    "maximum": 6
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "DewMaxAgeMin",
+                    "caption": "Fühlerwert gilt als veraltet nach",
+                    "suffix": "min",
+                    "minimum": 10
                 }
             ]
         }

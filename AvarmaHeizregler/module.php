@@ -87,6 +87,9 @@ class AvarmaHeizregler extends IPSModule
         13 => ['Trinkwasser + OTC',     3, 1],
     ];
 
+    // OTC-Modus => gleichwertiger Modus mit fester Sollwertvorgabe (fuer die Modul-Steuerung)
+    private const OTC_TO_HEAT = [12 => 2, 13 => 3];
+
     private const REG_ONOFF = 0x1000;
     private const REG_MODE  = 0x1001;
     private const REG_P01   = 0x2001;
@@ -239,6 +242,9 @@ class AvarmaHeizregler extends IPSModule
 
     private const RM_DHW  = 1;
     private const RM_HEAT = 2;
+    private const RM_COOL = 4;
+    // Bit im Betriebsstatus 0x1102 waehrend des Abtauens (beobachtet: 2 -> 18)
+    private const STATUS_DEFROST = 16;
 
     /** Socket nur waehrend eines Buszugriffs */
     private $fp = null;
@@ -281,8 +287,18 @@ class AvarmaHeizregler extends IPSModule
         $this->RegisterPropertyInteger('FlowMin', 24);
         $this->RegisterPropertyInteger('FlowMax', 38);
         $this->RegisterPropertyFloat('HeatLimit', 16.0);
-        $this->RegisterPropertyInteger('RaiseIntervalMin', 10);
-        $this->RegisterPropertyInteger('LowerMaxWaitMin', 30);
+        // Tieflauf-Fuehrung: P02 folgt dem Vorlauf, damit die WP gedrosselt weiterlaeuft
+        $this->RegisterPropertyFloat('TrackMaxAbove', 2.0);
+        $this->RegisterPropertyFloat('BoostBelow', 3.0);
+        $this->RegisterPropertyInteger('BoostAfterMin', 30);
+        $this->RegisterPropertyInteger('MinWriteSec', 120);
+
+        // Kuehlen: Taupunktschutz (wirkt auch, wenn die WP-Firmware regelt)
+        $this->RegisterPropertyBoolean('EnableDewGuard', false);
+        $this->RegisterPropertyString('DewSensors', '[]');
+        $this->RegisterPropertyFloat('DewMargin', 2.0);
+        $this->RegisterPropertyInteger('CoolTarget', 18);
+        $this->RegisterPropertyInteger('DewMaxAgeMin', 60);
         $this->RegisterPropertyFloat('CorrStep', 0.5);
         $this->RegisterPropertyInteger('CorrIntervalMin', 15);
         $this->RegisterPropertyFloat('CorrMax', 3.0);
@@ -304,6 +320,10 @@ class AvarmaHeizregler extends IPSModule
         $this->RegisterAttributeString('Starts', '[]');
         $this->RegisterAttributeInteger('LockUntil', 0);
         $this->RegisterAttributeBoolean('HeatOff', false);
+        $this->RegisterAttributeInteger('FwMode', 0);        // OTC-Modus vor Uebernahme durch das Modul
+        $this->RegisterAttributeInteger('BelowSince', 0);
+        $this->RegisterAttributeInteger('DefrostUntil', 0);
+        $this->RegisterAttributeString('DewNotified', '');
         // Sollstand: Register (dezimal) => Rohwert
         $this->RegisterAttributeString('Reference', '{}');
 
@@ -365,7 +385,10 @@ class AvarmaHeizregler extends IPSModule
 
         // Heizregler-Variablen nur bei aktivierter Funktion
         $ctl = $this->ReadPropertyBoolean('EnableControl');
-        $this->MaintainVariable('Active', 'Heizregler aktiv', VARIABLETYPE_BOOLEAN, '~Switch', 900, $ctl);
+        $this->MaintainVariable('Active', 'Steuerung durch Modul (aus = WP-Firmware)', VARIABLETYPE_BOOLEAN, '~Switch', 900, $ctl);
+        if ($ctl) {
+            IPS_SetName($this->GetIDForIdent('Active'), 'Steuerung durch Modul (aus = WP-Firmware)');
+        }
         $this->MaintainVariable('State', 'Heizregler Status', VARIABLETYPE_STRING, '', 901, $ctl);
         $this->MaintainVariable('AmbientAvg', 'Aussentemperatur (1-h-Mittel)', VARIABLETYPE_FLOAT, '~Temperature', 902, $ctl);
         $this->MaintainVariable('TargetReturn', 'Ziel Ruecklauf', VARIABLETYPE_FLOAT, '~Temperature', 903, $ctl);
@@ -377,6 +400,11 @@ class AvarmaHeizregler extends IPSModule
         if ($ctl) {
             $this->EnableAction('Active');
         }
+
+        $dew = $this->ReadPropertyBoolean('EnableDewGuard');
+        $this->MaintainVariable('DewPoint', 'Taupunkt (hoechster Raum)', VARIABLETYPE_FLOAT, '~Temperature', 910, $dew);
+        $this->MaintainVariable('CoolMin', 'Kuehlen: tiefster erlaubter Sollwert', VARIABLETYPE_FLOAT, '~Temperature', 911, $dew);
+        $this->MaintainVariable('DewState', 'Taupunktschutz Status', VARIABLETYPE_STRING, '', 912, $dew);
 
         if (trim($this->ReadPropertyString('Host')) === '') {
             $this->SetTimerInterval('Poll', 0);
@@ -567,12 +595,29 @@ class AvarmaHeizregler extends IPSModule
             return;
         }
 
-        // Heizregler ein/aus
+        // Umschalten Modul <-> WP-Firmware. Das Modul braucht "Heizen" statt OTC;
+        // der OTC-Modus wird gemerkt und beim Zurueckschalten wiederhergestellt.
         if ($Ident === 'Active') {
-            $this->SetValue('Active', (bool) $Value);
-            if (!$Value) {
-                $this->SetValue('State', 'inaktiv - Sollwert bleibt, wie er ist');
+            $on = (bool) $Value;
+            if ($on === (bool) $this->GetValue('Active')) {
+                return;
             }
+            $this->SetValue('Active', $on);
+            $mode = (int) $this->GetValue('Mode');
+            if ($on && isset(self::OTC_TO_HEAT[$mode])) {
+                $this->WriteAttributeInteger('FwMode', $mode);
+                $this->SetValue('Mode', self::OTC_TO_HEAT[$mode]);
+                $this->queue('Mode', ['mode' => self::OTC_TO_HEAT[$mode]]);
+            } elseif (!$on && $this->ReadAttributeInteger('FwMode') > 0) {
+                $fw = $this->ReadAttributeInteger('FwMode');
+                $this->WriteAttributeInteger('FwMode', 0);
+                if (isset(self::OTC_TO_HEAT[$fw]) && $mode === self::OTC_TO_HEAT[$fw]) {
+                    $this->SetValue('Mode', $fw);
+                    $this->queue('Mode', ['mode' => $fw]);
+                }
+            }
+            $this->SetValue('State', $on ? 'Modul uebernimmt beim naechsten Lauf' : 'aus - WP-Firmware regelt');
+            $this->LogMessage($on ? 'Steuerung durch Modul eingeschaltet' : 'Steuerung an WP-Firmware zurueckgegeben', KL_MESSAGE);
             return;
         }
 
@@ -743,6 +788,11 @@ class AvarmaHeizregler extends IPSModule
                 $this->control();
             } elseif ($raw !== null) {
                 $this->WriteAttributeInteger('LastFreq', (int) $raw[0x1115]);
+            }
+
+            // 8. Taupunktschutz im Kuehlbetrieb (unabhaengig davon, wer regelt)
+            if ($raw !== null && $stat !== null && $ctrl !== null && $this->ReadPropertyBoolean('EnableDewGuard')) {
+                $this->dewGuard();
             }
         } finally {
             if (is_resource($this->fp)) {
@@ -1073,7 +1123,9 @@ class AvarmaHeizregler extends IPSModule
         // ---- Plausibilitaet ----
         $mode = (int) $this->GetValue('Mode');
         if (!in_array($mode, [2, 3], true)) {
-            $this->SetValue('State', 'pausiert: Betriebsmodus ist nicht "Heizen" bzw. "Trinkwasser + Heizen"');
+            $this->SetValue('State', isset(self::OTC_TO_HEAT[$mode])
+                ? 'pausiert: OTC aktiv - Steuerung aus- und wieder einschalten, dann stellt das Modul auf "Heizen" um'
+                : 'pausiert: Betriebsmodus ist nicht "Heizen" bzw. "Trinkwasser + Heizen"');
             return;
         }
         $p67 = $this->readOne(self::REG_P67);
@@ -1153,36 +1205,146 @@ class AvarmaHeizregler extends IPSModule
             return;
         }
 
-        // ---- Sollwertfuehrung ----
-        $since = $now - $this->ReadAttributeInteger('LastChange');
-        $next  = $cur;
-        if (!$running) {
-            $next = $want;
-            $why  = 'Verdichter aus - direkt auf Ziel';
-        } elseif ($cur < $want) {
-            if ($since >= $this->ReadPropertyInteger('RaiseIntervalMin') * 60) {
-                $next = $cur + 1;
-                $why  = 'Anheben um 1 K';
-            } else {
-                $why = 'Anheben wartet (Intervall)';
-            }
-        } elseif ($cur > $want) {
-            if ($vl <= $cur - 1) {
-                $next = $cur - 1;
-                $why  = sprintf('Absenken, Vorlauf %.1f liegt schon darunter', $vl);
-            } elseif ($since >= $this->ReadPropertyInteger('LowerMaxWaitMin') * 60) {
-                $next = $cur - 1;
-                $why  = 'Absenken nach Wartezeit';
-            } else {
-                $why = sprintf('Absenkbremse: Vorlauf %.1f noch ueber %d', $vl, $cur - 1);
-            }
-        } else {
-            $why = 'auf Ziel';
+        // ---- Abtauen: nicht nachregeln, danach 5 min warten, bis der Vorlauf wieder steht ----
+        if (((int) $this->GetValue('C31_BetriebsStatus') & self::STATUS_DEFROST) !== 0) {
+            $this->WriteAttributeInteger('DefrostUntil', $now + 300);
+        }
+        if ($now < $this->ReadAttributeInteger('DefrostUntil')) {
+            $this->SetValue('State', sprintf('Abtauen - Sollwert bleibt %d °C', $cur));
+            return;
+        }
+
+        // ---- Tieflauf-Fuehrung ----
+        $rl     = (float) $this->GetValue('C07_WaterIn');
+        $below  = $running && $rl < $rlTarget - $this->ReadPropertyFloat('BoostBelow');
+        $bSince = $below ? ($this->ReadAttributeInteger('BelowSince') ?: $now) : 0;
+        $this->WriteAttributeInteger('BelowSince', $bSince);
+        [$next, $why] = $this->trackStep($running, $vl, $cur, $flowTarget,
+            $bSince > 0 && $now - $bSince >= $this->ReadPropertyInteger('BoostAfterMin') * 60);
+
+        // Schreibbremse: Anheben gegen drohendes Abschalten sofort, sonst hoechstens alle MinWriteSec
+        $urgent = $next > $cur && $vl >= $cur + 0.8;
+        if ($next !== $cur && !$urgent && $now - $this->ReadAttributeInteger('LastChange') < $this->ReadPropertyInteger('MinWriteSec')) {
+            $why .= ' (wartet, Schreibbremse)';
+            $next = $cur;
         }
 
         $this->setpoint($next, $why);
         $this->SetValue('State', sprintf('%s | Soll %d °C (Ziel %.1f), Vorlauf %.1f, %d Hz',
             $why, $next, $flowTarget, $vl, $freq));
+    }
+
+    /**
+     * Naechster Sollwert Heizen. Die Firmware drosselt erst, wenn der Vorlauf
+     * den Sollwert erreicht, und schaltet ca. 1 K darueber ab. Laeuft der
+     * Verdichter, steht P02 deshalb knapp unter dem Vorlauf: die WP bleibt
+     * gedrosselt (bis P46) und erreicht die Abschaltschwelle nicht. Obergrenze
+     * Ziel + TrackMaxAbove, darueber darf sie abschalten. Reicht die
+     * Tieflauf-Leistung nicht (Ruecklauf lange unter Ziel), gibt $boost frei.
+     * ponytail: Verhalten der Firmware aus Messdaten abgeleitet, nicht vom Hersteller bestaetigt.
+     */
+    private function trackStep(bool $running, float $vl, int $cur, float $flowTarget, bool $boost): array
+    {
+        $want = (int) round($flowTarget);
+        if (!$running) {
+            return [$want, 'Verdichter aus - Sollwert auf Ziel'];
+        }
+        if ($boost) {
+            return [max($cur, $want), 'Leistung frei: Ruecklauf zu lange unter Ziel'];
+        }
+        $hold = (int) floor($vl + 0.1);
+        $cap  = (int) floor($flowTarget + $this->ReadPropertyFloat('TrackMaxAbove'));
+        if ($hold > $cap) {
+            return [$cur, sprintf('Obergrenze %d °C erreicht - WP darf abschalten', $cap)];
+        }
+        return [$hold, 'Tieflauf: Sollwert folgt Vorlauf'];
+    }
+
+    // =====================================================================
+    // Taupunktschutz (Kuehlen)
+    // =====================================================================
+
+    /** Taupunkt nach Magnus (gueltig ca. -45..60 °C) */
+    private function dewPoint(float $t, float $rh): float
+    {
+        $g = log(max(1.0, min(100.0, $rh)) / 100.0) + 17.62 * $t / (243.12 + $t);
+        return 243.12 * $g / (17.62 - $g);
+    }
+
+    /**
+     * Hoechster Taupunkt aus den Raumfuehlern, null wenn kein Fuehlerpaar
+     * gueltig ist (fehlt, veraltet oder unplausibel).
+     */
+    private function maxDewPoint(): ?float
+    {
+        $maxAge = $this->ReadPropertyInteger('DewMaxAgeMin') * 60;
+        $best   = null;
+        foreach (json_decode($this->ReadPropertyString('DewSensors'), true) ?: [] as $row) {
+            $t = (int) ($row['Temp'] ?? 0);
+            $h = (int) ($row['Hum'] ?? 0);
+            if (!IPS_VariableExists($t) || !IPS_VariableExists($h)) {
+                continue;
+            }
+            if (time() - max(IPS_GetVariable($t)['VariableUpdated'], 0) > $maxAge
+                || time() - max(IPS_GetVariable($h)['VariableUpdated'], 0) > $maxAge) {
+                continue;
+            }
+            $tv = (float) GetValue($t);
+            $hv = (float) GetValue($h);
+            if ($hv < 5 || $hv > 100 || $tv < 5 || $tv > 40) {
+                continue;
+            }
+            $dp   = $this->dewPoint($tv, $hv);
+            $best = $best === null ? $dp : max($best, $dp);
+        }
+        return $best;
+    }
+
+    /** Sollwert Kuehlen und Begruendung; 25 °C (Maximum) sperrt das Kuehlen praktisch. */
+    private function coolSetpoint(?float $dew, float $vl, float $rl, bool $cooling): array
+    {
+        if ($dew === null) {
+            return [25, 'kein gueltiger Feuchtefuehler - Kuehlen gesperrt (Sollwert 25 °C)'];
+        }
+        if ($cooling && min($vl, $rl) < $dew + 1.0) {
+            return [25, sprintf('Wasser %.1f °C nahe Taupunkt %.1f °C - Kuehlen gesperrt', min($vl, $rl), $dew)];
+        }
+        $min = (int) ceil($dew + $this->ReadPropertyFloat('DewMargin'));
+        $set = max($this->ReadPropertyInteger('CoolTarget'), $min);
+        return [min(25, max(7, $set)), sprintf('Taupunkt %.1f °C, Sollwert Kuehlen %d °C', $dew, min(25, $set))];
+    }
+
+    private function dewGuard(): void
+    {
+        $dew = $this->maxDewPoint();
+        $this->SetValue('DewPoint', $dew === null ? 0.0 : round($dew, 1));
+        $this->SetValue('CoolMin', $dew === null ? 25.0 : (float) ceil($dew + $this->ReadPropertyFloat('DewMargin')));
+        if (!in_array((int) $this->GetValue('Mode'), [4, 5], true)) {
+            $this->SetValue('DewState', 'kein Kuehlbetrieb');
+            $this->WriteAttributeString('DewNotified', '');
+            return;
+        }
+        $cooling = (int) $this->GetValue('S4612_RunningMode') === self::RM_COOL && (int) $this->GetValue('C15_CompFreq') > 0;
+        [$set, $why] = $this->coolSetpoint($dew, (float) $this->GetValue('C08_WaterOut'),
+            (float) $this->GetValue('C07_WaterIn'), $cooling);
+        $this->SetValue('DewState', $why);
+        if ($set === 25 && $this->ReadAttributeString('DewNotified') !== $why) {
+            $this->LogMessage('Taupunktschutz: ' . $why, KL_WARNING);
+            $this->notify('Avarma: Kuehlen gesperrt', $why);
+        }
+        $this->WriteAttributeString('DewNotified', $set === 25 ? $why : '');
+        $cur = (int) $this->GetValue('P03_CoolSet');
+        if ($cur === $set) {
+            return;
+        }
+        usleep(100000);
+        if ($this->writeReg(0x1003, $set)) {
+            $this->referenceUpdate([0x1003 => $set]);
+            $this->SetValue('P03_CoolSet', $set);
+            $this->LogMessage(sprintf('Sollwert Kuehlen %d -> %d (%s)', $cur, $set, $why), KL_MESSAGE);
+        } else {
+            $this->LogMessage("Sollwert Kuehlen $set konnte nicht geschrieben werden", KL_ERROR);
+        }
     }
 
     /** Schreibt P02 direkt (wir sind bereits im Buszugriff). */
@@ -1454,7 +1616,12 @@ class AvarmaHeizregler extends IPSModule
     /** Vom Heizregler benoetigt - bei aktivem Regler immer angelegt */
     private const CONTROL_REQUIRED = [
         'Mode', 'P02_HeatSet', 'C02_Ambient', 'C07_WaterIn', 'C08_WaterOut',
-        'C11_DeltaT', 'C15_CompFreq', 'S4612_RunningMode',
+        'C11_DeltaT', 'C15_CompFreq', 'S4612_RunningMode', 'C31_BetriebsStatus',
+    ];
+
+    /** Vom Taupunktschutz benoetigt */
+    private const DEW_REQUIRED = [
+        'Mode', 'P03_CoolSet', 'C07_WaterIn', 'C08_WaterOut', 'C15_CompFreq', 'S4612_RunningMode',
     ];
 
     /** @var array|null Auswahl-Cache fuer diesen Aufruf */
@@ -1559,6 +1726,9 @@ class AvarmaHeizregler extends IPSModule
         if ($this->ReadPropertyBoolean('EnableControl') && in_array($ident, self::CONTROL_REQUIRED, true)) {
             return true;
         }
+        if ($this->ReadPropertyBoolean('EnableDewGuard') && in_array($ident, self::DEW_REQUIRED, true)) {
+            return true;
+        }
         return $this->selection()[$ident]['Active'] ?? false;
     }
 
@@ -1583,9 +1753,12 @@ class AvarmaHeizregler extends IPSModule
         $form = json_decode(file_get_contents(__DIR__ . '/form.json'), true);
         $sel  = $this->selection();
         $ctl  = $this->ReadPropertyBoolean('EnableControl');
+        $dew  = $this->ReadPropertyBoolean('EnableDewGuard');
         $rows = [];
         foreach ($this->catalog() as $r) {
-            $req = in_array($r['Ident'], self::CONTROL_REQUIRED, true);
+            $reqC = in_array($r['Ident'], self::CONTROL_REQUIRED, true);
+            $reqD = in_array($r['Ident'], self::DEW_REQUIRED, true);
+            $req  = $reqC || $reqD;
             $row = [
                 'Active'  => $sel[$r['Ident']]['Active'],
                 'Name'    => $r['VarName'],
@@ -1593,10 +1766,10 @@ class AvarmaHeizregler extends IPSModule
                 'Address' => $r['Address'],
                 'Range'   => $r['Range'],
                 'Write'   => $sel[$r['Ident']]['Write'],
-                'Note'    => $req ? 'Heizregler: immer aktiv' : '',
+                'Note'    => $req ? 'Modul-Steuerung/Taupunktschutz: immer aktiv' : '',
                 'Ident'   => $r['Ident'],
             ];
-            if ($req && $ctl) {
+            if (($reqC && $ctl) || ($reqD && $dew)) {
                 $row['rowColor'] = '#DFF0D8';
             }
             $rows[] = $row;
